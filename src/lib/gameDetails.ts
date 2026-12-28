@@ -335,6 +335,33 @@ export const gameDetails: Record<string, GameDetails> = {
 		status: 'In development',
 		downloadPage: 'https://www.mediafire.com/file/58tdhg671pltcmf/BRAINGIRL_Test_Build_2.zip/file',
 		downloadLabel: 'Mediafire'
+	},
+	printluciddream: {
+		madeBy: 'FuzzyCola',
+		releasedOn: { day: 15, month: 4, year: 2026  },
+		lastUpdate: { day: 20, month: 12, year: 2026 },
+		version: 'Unspecified',
+		status: 'In development',
+		downloadPage: 'https://fuzzycola.itch.io/printlucid-dream',
+		downloadLabel: 'Mediafire'
+	},
+	mikanmuzou: {
+		madeBy: 'Harinezumi',
+		releasedOn: { day: 16, month: 5, year: 2013  },
+		lastUpdate: { day: 21, month: 2, year: 2016 },
+		version: '0.03+',
+		status: 'Complete',
+		downloadPage: 'http://halinedumi.web.fc2.com/mikan/muzou.html',
+		downloadLabel: 'halinedumi.web.fc2.com'
+	},
+	debris: {
+		madeBy: 'Harinezumi',
+		releasedOn: { day: 25, month: 7, year: 2011  },
+		lastUpdate: { day: 6, month: 6, year: 2015 },
+		version: 'ver0.07',
+		status: 'Complete',
+		downloadPage: 'http://halinedumi.web.fc2.com/debris.html',
+		downloadLabel: 'halinedumi.web.fc2.com'
 	}
 };
 
