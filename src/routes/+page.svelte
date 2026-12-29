@@ -304,7 +304,7 @@
 </div>
 
  <img class="vp-logo intro-fadein" src="img/home/violetproject.png" alt="">
-    <b class="intro-fadein" style="margin-bottom: 5px;--intro-delay: 0.1s">{t('home.tagline1', 'A Yume Nikki fangame multiplayer hosting project currently in development')}</b>
+    <b class="intro-fadein" style="margin-bottom: 5px;--intro-delay: 0.1s">{t('home.tagline1', 'A Yume Nikki fangame online multiplayer hosting project')}</b>
     {#if data.featured?.slug}
         <b class="intro-fadein" style="margin-bottom: 5px;--intro-delay: 0.5s">{t('home.featured', "Today's featured ynfg:")} <a href={`./${data.featured.slug}`} style="color: #9e59f3">{featuredName || data.featured.name}</a></b>
     {/if}
@@ -336,7 +336,7 @@
     </div>
 
     <div class="permsrow intro-fadein" style="--intro-delay: 0.7s">
-        <button class="permstext">{t('home.perms', 'All games hosted with explicit authorization by the developers :3')}</button>
+        <button class="permstext" onclick={() => window.open('https://drive.google.com/drive/folders/1H-aPM1l7RiVluHl_9ybsD2La_L-0mYgj', '_blank')}>{t('home.perms', 'All games hosted with explicit authorization by the developers :3')}</button>
     </div>
 
     <div class="creditsrow intro-fadein" style="--intro-delay: 0.7s">
