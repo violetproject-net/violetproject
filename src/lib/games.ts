@@ -67,7 +67,6 @@ export const games: GameInfo[] = [
 	{ slug: 'citrus', name: 'Citrus', home: true },
 	{ slug: 'sheawaits', name: 'She Awaits', home: true},
 	{ slug: 'braingirl', name: 'Braingirl', home: true},
-    { slug: 'printluciddream', name: 'print("lucid dream")', home: true},
 	{ slug: 'mikanmuzou', name: 'Mikan Muzou', home: true},
 	{ slug: 'debris', name: 'Debris', home: true}
 ];
