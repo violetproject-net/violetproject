@@ -42,6 +42,7 @@
 	border: 2px solid #c084fc;
 	border-left: 0;
 	background: #24102f;
+	color: #ecd5e3;
 	cursor: pointer;
 }
 
@@ -49,11 +50,6 @@
 	display: block;
 	width: auto;
 	height: 24px;
-}
-
-.gamepage .switch-sort-btn:disabled {
-	cursor: not-allowed;
-	opacity: 0.6;
 }
 
 .gamepage .switchgrid {
@@ -91,16 +87,29 @@
 	transform: scale(1.1);
 }
 
+.gamepage .switchcell:active {
+	z-index: auto;
+	transform: none;
+}
+
+.gamepage .switchgrid.drag-active .switchcell:hover,
+.gamepage .switchgrid.drag-active .switchcell:focus-visible {
+	z-index: auto;
+	transform: none;
+}
+
+.gamepage .switchgrid.drag-active .switchcell.dragging {
+	z-index: 1;
+	transform: none;
+	opacity: 1;
+}
+
 .gamepage .switchcell[draggable='true'] {
 	cursor: grab;
 }
 
 .gamepage .switchcell[draggable='true']:active {
 	cursor: grabbing;
-}
-
-.gamepage .switchcell.dragging {
-	opacity: 0.45;
 }
 
 .gamepage .switchcell > img {
@@ -113,6 +122,15 @@
 
 .gamepage .switchcell:hover > img,
 .gamepage .switchcell:focus-visible > img {
+	filter: drop-shadow(2px 0 0 #c084fc) drop-shadow(-2px 0 0 #c084fc) drop-shadow(0 2px 0 #c084fc) drop-shadow(0 -2px 0 #c084fc);
+}
+
+.gamepage .switchgrid.drag-active .switchcell:hover > img,
+.gamepage .switchgrid.drag-active .switchcell:focus-visible > img {
+	filter: none;
+}
+
+.gamepage .switchgrid.drag-active .switchcell.dragging > img {
 	filter: drop-shadow(2px 0 0 #c084fc) drop-shadow(-2px 0 0 #c084fc) drop-shadow(0 2px 0 #c084fc) drop-shadow(0 -2px 0 #c084fc);
 }
 
@@ -137,6 +155,26 @@
 
 .gamepage .switchcell:hover .switch-card-info span,
 .gamepage .switchcell:focus-visible .switch-card-info span {
+	color: #24102f;
+	text-shadow: none;
+}
+
+.gamepage .switchgrid.drag-active .switchcell:hover .switch-card-info,
+.gamepage .switchgrid.drag-active .switchcell:focus-visible .switch-card-info {
+	background: #24102f;
+}
+
+.gamepage .switchgrid.drag-active .switchcell:hover .switch-card-info span,
+.gamepage .switchgrid.drag-active .switchcell:focus-visible .switch-card-info span {
+	color: inherit;
+	text-shadow: inherit;
+}
+
+.gamepage .switchgrid.drag-active .switchcell.dragging .switch-card-info {
+	background: #c084fc;
+}
+
+.gamepage .switchgrid.drag-active .switchcell.dragging .switch-card-info span {
 	color: #24102f;
 	text-shadow: none;
 }

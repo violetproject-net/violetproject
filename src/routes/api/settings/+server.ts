@@ -5,7 +5,7 @@ import { createAuth } from '../../../lib/server/auth';
 import { db } from '../../../lib/server/db';
 import type { RequestHandler } from './$types';
 
-const HOME_SETTING_KEYS = ['homeSortMethod', 'homeSortDescending', 'homeGameCardSize', 'homeGameOrder'] as const;
+const HOME_SETTING_KEYS = ['homeSortMethod', 'homeSortDescending', 'homeGameCardSize', 'homeGameOrder', 'homeGameOrderLocked'] as const;
 const SYNCED_SETTING_KEYS = [...HOME_SETTING_KEYS, 'switchGameCardSize'] as const;
 const ACCOUNT_SETTING_KEYS = [...SYNCED_SETTING_KEYS, 'lang'] as const;
 const HOME_GAME_CARD_SIZES = ['tinier', 'tiny', 'smaller', 'small', 'medium', 'large', 'larger', 'largest'];
@@ -47,6 +47,7 @@ function normalizeSetting(key: string, value: unknown): string | null {
 		case 'homeSortMethod':
 			return typeof value === 'string' && SORT_METHODS.has(value) ? value : null;
 		case 'homeSortDescending':
+		case 'homeGameOrderLocked':
 			if (value === true || value === '1') return '1';
 			if (value === false || value === '') return '';
 			return null;

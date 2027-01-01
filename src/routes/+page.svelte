@@ -17,7 +17,7 @@
      let { data } = $props();
      let displayName = $derived((data?.displayName ?? "").replace(/[^a-zA-Z0-9._]/g, "").slice(0, 22));
      const settings = new GameSettings();
-     const HOME_SETTING_KEYS = ['homeSortMethod', 'homeSortDescending', 'homeGameCardSize', 'homeGameOrder', 'switchGameCardSize'] as const;
+     const HOME_SETTING_KEYS = ['homeSortMethod', 'homeSortDescending', 'homeGameCardSize', 'homeGameOrder', 'switchGameCardSize', 'homeGameOrderLocked'] as const;
      let isLoggingOut = $state(false);
      let openGame: string | null = $state(null);
      let creditsOpen = $state(false);
@@ -26,7 +26,6 @@
      let accountSettingsReady = $state(false);
      let languageReady: Promise<void> = Promise.resolve();
      let draggedGameSlug: string | null = $state(null);
-     let lastDragOverSlug: string | null = $state(null);
      let suppressGameClickUntil = 0;
      const gameCardNameSizes = { tinier: 16, tiny: 19, smaller: 23, small: 27, medium: 32, large: 38, larger: 45, largest: 56 };
 
@@ -147,31 +146,31 @@
         return list;
      });
 
-     function moveGame(sourceSlug: string, targetSlug: string) {
-        if (settings.homeSortMethod !== "custom" || sourceSlug === targetSlug) return;
+     function moveGame(sourceSlug: string, targetSlug: string, insertAfter: boolean) {
+        if (settings.homeSortMethod !== "custom" || settings.homeGameOrderLocked || sourceSlug === targetSlug) return;
         const fromIndex = settings.homeGameOrder.indexOf(sourceSlug);
-        const toIndex = settings.homeGameOrder.indexOf(targetSlug);
-        if (fromIndex < 0 || toIndex < 0) return;
+        if (fromIndex < 0 || !settings.homeGameOrder.includes(targetSlug)) return;
 
         const nextOrder = [...settings.homeGameOrder];
         nextOrder.splice(fromIndex, 1);
-        const targetIndex = nextOrder.indexOf(targetSlug) + (fromIndex < toIndex ? 1 : 0);
+        const targetIndex = nextOrder.indexOf(targetSlug) + Number(insertAfter);
+        if (targetIndex === fromIndex) return;
         nextOrder.splice(targetIndex, 0, sourceSlug);
         settings.homeGameOrder = nextOrder;
     }
 
      function handleGameClick(slug: string) {
-        if (performance.now() < suppressGameClickUntil) return;
+        if (draggedGameSlug || performance.now() < suppressGameClickUntil) return;
         openGame = slug;
     }
 
      function handleGameDragStart(event: DragEvent, slug: string) {
-        if (settings.homeSortMethod !== "custom") {
+        if (settings.homeSortMethod !== "custom" || settings.homeGameOrderLocked) {
             event.preventDefault();
             return;
         }
         draggedGameSlug = slug;
-       lastDragOverSlug = null;
+        suppressGameClickUntil = performance.now() + 500;
         if (event.dataTransfer) {
             event.dataTransfer.effectAllowed = "move";
             event.dataTransfer.setData("text/plain", slug);
@@ -179,26 +178,28 @@
     }
 
     function handleGameDragOver(event: DragEvent, targetSlug: string) {
-       if (settings.homeSortMethod !== "custom") return;
+       if (settings.homeSortMethod !== "custom" || settings.homeGameOrderLocked) return;
        event.preventDefault();
        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-       if (!draggedGameSlug || draggedGameSlug === targetSlug || lastDragOverSlug === targetSlug) return;
-
-       moveGame(draggedGameSlug, targetSlug);
-       lastDragOverSlug = targetSlug;
+       if (!draggedGameSlug || draggedGameSlug === targetSlug) return;
+       const card = event.currentTarget;
+       if (!(card instanceof HTMLElement)) return;
+       moveGame(draggedGameSlug, targetSlug, event.clientX >= card.getBoundingClientRect().left + card.offsetWidth / 2);
     }
 
      function handleGameDrop(event: DragEvent, targetSlug: string) {
-        if (settings.homeSortMethod !== "custom") return;
+        if (settings.homeSortMethod !== "custom" || settings.homeGameOrderLocked) return;
         event.preventDefault();
         const sourceSlug = draggedGameSlug ?? event.dataTransfer?.getData("text/plain");
-       if (sourceSlug && lastDragOverSlug !== targetSlug) moveGame(sourceSlug, targetSlug);
+         const card = event.currentTarget;
+         if (sourceSlug && card instanceof HTMLElement) {
+             moveGame(sourceSlug, targetSlug, event.clientX >= card.getBoundingClientRect().left + card.offsetWidth / 2);
+         }
     }
 
     function handleGameDragEnd() {
         draggedGameSlug = null;
-       lastDragOverSlug = null;
-       suppressGameClickUntil = performance.now() + 500;
+         suppressGameClickUntil = performance.now() + 500;
     }
 
      let intro = $state(true);
@@ -429,8 +430,26 @@
             {/each}
         </select>
         <!-- this looks like fucking garbage! i apparently suck at graphic design so be my guest and find a better way to do it-->
-        <button class="sort-btn" disabled={settings.homeSortMethod === "custom"} onclick={() => settings.homeSortDescending = !settings.homeSortDescending} aria-label={t('home.sortOrder', 'Sort order')}>
-            <img src={settings.homeSortDescending ? "img/home/descend.svg" : "img/home/ascend.svg"} alt=""/>
+        <button
+            class="sort-btn"
+            onclick={() => {
+                if (settings.homeSortMethod === "custom") settings.homeGameOrderLocked = !settings.homeGameOrderLocked;
+                else settings.homeSortDescending = !settings.homeSortDescending;
+            }}
+            aria-label={settings.homeSortMethod === "custom"
+                ? t(settings.homeGameOrderLocked ? 'home.unlockGameOrder' : 'home.lockGameOrder', settings.homeGameOrderLocked ? 'Unlock custom order' : 'Lock custom order')
+                : t('home.sortOrder', 'Sort order')}
+            aria-pressed={settings.homeSortMethod === "custom" ? settings.homeGameOrderLocked : undefined}
+        >
+            {#if settings.homeSortMethod === "custom"}
+                {#if settings.homeGameOrderLocked}
+                    <img src="img/home/lock.svg" alt=""/>
+                {:else}
+                    <img src="img/home/unlock.svg" alt=""/>
+                {/if}
+            {:else}
+                <img src={settings.homeSortDescending ? "img/home/descend.svg" : "img/home/ascend.svg"} alt=""/>
+            {/if}
         </button>
      </div>
     </div>
@@ -453,15 +472,16 @@
     {#if data.featured?.slug}
         <b class="intro-fadein" style="margin-bottom: 5px;--intro-delay: 0.5s">{t('home.featured', "Today's featured ynfg:")} <a href={`./${data.featured.slug}`} style="color: #9e59f3">{featuredName || data.featured.name}</a></b>
     {/if}
-    <div class="image-container" class:tinier={settings.homeGameCardSize === "tinier"} class:tiny={settings.homeGameCardSize === "tiny"} class:smaller={settings.homeGameCardSize === "smaller"} class:small={settings.homeGameCardSize === "small"} class:medium={settings.homeGameCardSize === "medium"} class:large={settings.homeGameCardSize === "large"} class:larger={settings.homeGameCardSize === "larger"} class:largest={settings.homeGameCardSize === "largest"}>
+    <div class="image-container" class:drag-active={draggedGameSlug !== null} class:tinier={settings.homeGameCardSize === "tinier"} class:tiny={settings.homeGameCardSize === "tiny"} class:smaller={settings.homeGameCardSize === "smaller"} class:small={settings.homeGameCardSize === "small"} class:medium={settings.homeGameCardSize === "medium"} class:large={settings.homeGameCardSize === "large"} class:larger={settings.homeGameCardSize === "larger"} class:largest={settings.homeGameCardSize === "largest"}>
         {#each homeGamesFiltered as g (g.slug)}
             <button
                 type="button"
                 class="caption-container"
                 animate:flip={{ duration: 180, easing: cubicOut }}
                 class:intro
+                class:opened={openGame === g.slug}
                 class:dragging={draggedGameSlug === g.slug}
-                draggable={settings.homeSortMethod === "custom"}
+                draggable={settings.homeSortMethod === "custom" && !settings.homeGameOrderLocked}
                 onclick={() => handleGameClick(g.slug)}
                 ondragstart={(event) => handleGameDragStart(event, g.slug)}
                 ondragover={(event) => handleGameDragOver(event, g.slug)}
@@ -654,6 +674,7 @@ p {
     height: 36px;
     min-width: 42px;
     box-sizing: border-box;
+    color: #ecd5e3;
     cursor: pointer;
 }
 
@@ -661,11 +682,6 @@ p {
     height: 24px;
     width: auto;
     display: block;
-}
-
-.sort .sort-btn:disabled {
-    cursor: not-allowed;
-    opacity: 0.6;
 }
 
 .auth-bar {
@@ -800,6 +816,30 @@ p {
     z-index: 1;
 }
 
+.caption-container.opened,
+.caption-container.opened:hover,
+.caption-container.opened:focus-within {
+    transform: none;
+    z-index: auto;
+}
+
+.caption-container:active {
+    transform: none;
+    z-index: auto;
+}
+
+.image-container.drag-active .caption-container:hover,
+.image-container.drag-active .caption-container:focus-visible {
+    transform: none;
+    z-index: auto;
+}
+
+.image-container.drag-active .caption-container.dragging {
+    transform: none;
+    z-index: 1;
+    opacity: 1;
+}
+
 .caption-container[draggable="true"] {
     cursor: grab;
 }
@@ -809,7 +849,7 @@ p {
 }
 
 .caption-container.dragging {
-    opacity: 0.45;
+    opacity: 1;
 }
 .caption-container.intro {
     /* for special easing you have to do this Sizuku ass nonsense manually */
@@ -902,7 +942,17 @@ p {
     }
 
     .caption-container:hover img,
-    .caption-container:focus-visible img {
+    .caption-container:focus-visible img,
+    .caption-container.opened img {
+        filter: drop-shadow(2px 0 0 #c084fc) drop-shadow(-2px 0 0 #c084fc) drop-shadow(0 2px 0 #c084fc) drop-shadow(0 -2px 0 #c084fc);
+    }
+
+    .image-container.drag-active .caption-container:hover img,
+    .image-container.drag-active .caption-container:focus-visible img {
+        filter: none;
+    }
+
+    .image-container.drag-active .caption-container.dragging img {
         filter: drop-shadow(2px 0 0 #c084fc) drop-shadow(-2px 0 0 #c084fc) drop-shadow(0 2px 0 #c084fc) drop-shadow(0 -2px 0 #c084fc);
     }
 
@@ -921,12 +971,34 @@ p {
     }
 
     .caption-container:hover .game-card-info,
-    .caption-container:focus-visible .game-card-info {
+    .caption-container:focus-visible .game-card-info,
+    .caption-container.opened .game-card-info {
         background-color: #c084fc;
     }
 
     .caption-container:hover .game-card-info span,
-    .caption-container:focus-visible .game-card-info span {
+    .caption-container:focus-visible .game-card-info span,
+    .caption-container.opened .game-card-info span {
+        color: #24102f;
+        text-shadow: none;
+    }
+
+    .image-container.drag-active .caption-container:hover .game-card-info,
+    .image-container.drag-active .caption-container:focus-visible .game-card-info {
+        background: #24102f;
+    }
+
+    .image-container.drag-active .caption-container:hover .game-card-info span,
+    .image-container.drag-active .caption-container:focus-visible .game-card-info span {
+        color: inherit;
+        text-shadow: inherit;
+    }
+
+    .image-container.drag-active .caption-container.dragging .game-card-info {
+        background: #c084fc;
+    }
+
+    .image-container.drag-active .caption-container.dragging .game-card-info span {
         color: #24102f;
         text-shadow: none;
     }

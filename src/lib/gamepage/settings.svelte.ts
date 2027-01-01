@@ -85,6 +85,7 @@ export class GameSettings {
 	homeSortDescending = $state(true);
 	homeGameCardSize: HomeGameCardSize = $state('medium');
 	homeGameOrder: string[] = $state(homeGames.map((game) => game.slug));
+	homeGameOrderLocked = $state(false);
 	switchGameCardSize: HomeGameCardSize = $state('small');
 
 	// audio
@@ -163,6 +164,7 @@ export class GameSettings {
 			this.homeGameCardSize =
 				oneOf(ls.getItem('vp_home_card_size'), HOME_GAME_CARD_SIZES) ?? this.homeGameCardSize;
 			this.homeGameOrder = normalizeHomeGameOrder(ls.getItem('vp_home_game_order')) ?? this.homeGameOrder;
+			this.homeGameOrderLocked = flag('vp_home_game_order_locked', this.homeGameOrderLocked);
 			this.switchGameCardSize =
 				oneOf(ls.getItem('vp_switch_game_card_size'), HOME_GAME_CARD_SIZES) ?? this.switchGameCardSize;
 		} catch {}
@@ -215,6 +217,7 @@ export class GameSettings {
 			ls.setItem('vp_home_sort_desc', this.homeSortDescending ? '1' : '');
 			ls.setItem('vp_home_card_size', this.homeGameCardSize);
 			ls.setItem('vp_home_game_order', JSON.stringify(this.homeGameOrder));
+			ls.setItem('vp_home_game_order_locked', this.homeGameOrderLocked ? '1' : '');
 			ls.setItem('vp_switch_game_card_size', this.switchGameCardSize);
 		} catch {}
 	}
@@ -253,7 +256,8 @@ export class GameSettings {
 			homeSortDescending: this.homeSortDescending ? '1' : '',
 			homeGameCardSize: this.homeGameCardSize,
 			switchGameCardSize: this.switchGameCardSize,
-			homeGameOrder: JSON.stringify(this.homeGameOrder)
+			homeGameOrder: JSON.stringify(this.homeGameOrder),
+			homeGameOrderLocked: this.homeGameOrderLocked ? '1' : ''
 		};
 	}
 
@@ -354,6 +358,8 @@ export class GameSettings {
 			this.switchGameCardSize = oneOf(s.switchGameCardSize, HOME_GAME_CARD_SIZES) ?? this.switchGameCardSize;
 		if (take('homeGameOrder'))
 			this.homeGameOrder = normalizeHomeGameOrder(s.homeGameOrder) ?? this.homeGameOrder;
+		if (take('homeGameOrderLocked') && s.homeGameOrderLocked !== undefined)
+			this.homeGameOrderLocked = s.homeGameOrderLocked === true || s.homeGameOrderLocked === '1';
 		this.prev = this.snapshot();
 	}
 }
