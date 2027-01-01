@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { flip } from 'svelte/animate';
+	import { cubicOut } from 'svelte/easing';
 	import { t } from '../../i18n.svelte';
 	import { gameDetails, getGameReleaseDate, getGameUpdateDate } from '../../gameDetails';
 	import { homeGames, sortMethods } from '../../games';
@@ -26,6 +28,7 @@
 		largest: { width: 400, name: 56, online: 32 }
 	};
 	let draggedGameSlug: string | null = $state(null);
+	let lastDragOverSlug: string | null = $state(null);
 	let suppressGameClickUntil = 0;
 
 	function moveGame(sourceSlug: string, targetSlug: string) {
@@ -52,19 +55,35 @@
 			return;
 		}
 		draggedGameSlug = slug;
-		suppressGameClickUntil = performance.now() + 500;
+		lastDragOverSlug = null;
 		if (event.dataTransfer) {
 			event.dataTransfer.effectAllowed = 'move';
 			event.dataTransfer.setData('text/plain', slug);
 		}
 	}
 
+	function handleGameDragOver(event: DragEvent, targetSlug: string) {
+		if (settings.homeSortMethod !== 'custom') return;
+		event.preventDefault();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+		if (!draggedGameSlug || draggedGameSlug === targetSlug) return;
+		if (lastDragOverSlug === targetSlug) return;
+
+		moveGame(draggedGameSlug, targetSlug);
+		lastDragOverSlug = targetSlug;
+	}
+
 	function handleGameDrop(event: DragEvent, targetSlug: string) {
 		if (settings.homeSortMethod !== 'custom') return;
 		event.preventDefault();
 		const sourceSlug = draggedGameSlug ?? event.dataTransfer?.getData('text/plain');
-		if (sourceSlug) moveGame(sourceSlug, targetSlug);
+		if (sourceSlug && lastDragOverSlug !== targetSlug) moveGame(sourceSlug, targetSlug);
+	}
+
+	function handleGameDragEnd() {
 		draggedGameSlug = null;
+		lastDragOverSlug = null;
+		suppressGameClickUntil = performance.now() + 500;
 	}
 
 	let sortedGames = $derived.by(() => {
@@ -155,15 +174,14 @@
 		{#each sortedGames as g (g.slug)}
 			<button
 				class="switchcell"
+				animate:flip={{ duration: 180, easing: cubicOut }}
 				class:dragging={draggedGameSlug === g.slug}
 				draggable={settings.homeSortMethod === 'custom'}
 				onclick={() => handleGameClick(g.slug)}
 				ondragstart={(event) => handleGameDragStart(event, g.slug)}
-				ondragover={(event) => {
-					if (settings.homeSortMethod === 'custom') event.preventDefault();
-				}}
+				ondragover={(event) => handleGameDragOver(event, g.slug)}
 				ondrop={(event) => handleGameDrop(event, g.slug)}
-				ondragend={() => (draggedGameSlug = null)}
+				ondragend={handleGameDragEnd}
 				aria-label={g.name}
 			>
 				<img src={`/img/game/${g.slug}.png`} alt="" />

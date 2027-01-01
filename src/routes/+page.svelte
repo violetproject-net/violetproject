@@ -1,6 +1,7 @@
 
 <script lang="ts">
     import { getContext, onMount } from "svelte";
+    import { flip } from "svelte/animate";
      import { refreshAll } from "$app/navigation";
      import GamePopup from "../lib/components/GamePopup.svelte";
      import CreditsPopup from "../lib/components/CreditsPopup.svelte";
@@ -25,6 +26,7 @@
      let accountSettingsReady = $state(false);
      let languageReady: Promise<void> = Promise.resolve();
      let draggedGameSlug: string | null = $state(null);
+     let lastDragOverSlug: string | null = $state(null);
      let suppressGameClickUntil = 0;
      const gameCardNameSizes = { tinier: 16, tiny: 19, smaller: 23, small: 27, medium: 32, large: 38, larger: 45, largest: 56 };
 
@@ -169,19 +171,34 @@
             return;
         }
         draggedGameSlug = slug;
-        suppressGameClickUntil = performance.now() + 500;
+       lastDragOverSlug = null;
         if (event.dataTransfer) {
             event.dataTransfer.effectAllowed = "move";
             event.dataTransfer.setData("text/plain", slug);
         }
     }
 
+    function handleGameDragOver(event: DragEvent, targetSlug: string) {
+       if (settings.homeSortMethod !== "custom") return;
+       event.preventDefault();
+       if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+       if (!draggedGameSlug || draggedGameSlug === targetSlug || lastDragOverSlug === targetSlug) return;
+
+       moveGame(draggedGameSlug, targetSlug);
+       lastDragOverSlug = targetSlug;
+    }
+
      function handleGameDrop(event: DragEvent, targetSlug: string) {
         if (settings.homeSortMethod !== "custom") return;
         event.preventDefault();
         const sourceSlug = draggedGameSlug ?? event.dataTransfer?.getData("text/plain");
-        if (sourceSlug) moveGame(sourceSlug, targetSlug);
+       if (sourceSlug && lastDragOverSlug !== targetSlug) moveGame(sourceSlug, targetSlug);
+    }
+
+    function handleGameDragEnd() {
         draggedGameSlug = null;
+       lastDragOverSlug = null;
+       suppressGameClickUntil = performance.now() + 500;
     }
 
      let intro = $state(true);
@@ -441,14 +458,15 @@
             <button
                 type="button"
                 class="caption-container"
+                animate:flip={{ duration: 180, easing: cubicOut }}
                 class:intro
                 class:dragging={draggedGameSlug === g.slug}
                 draggable={settings.homeSortMethod === "custom"}
                 onclick={() => handleGameClick(g.slug)}
                 ondragstart={(event) => handleGameDragStart(event, g.slug)}
-                ondragover={(event) => { if (settings.homeSortMethod === "custom") event.preventDefault(); }}
+                ondragover={(event) => handleGameDragOver(event, g.slug)}
                 ondrop={(event) => handleGameDrop(event, g.slug)}
-                ondragend={() => (draggedGameSlug = null)}
+                ondragend={handleGameDragEnd}
                 aria-label={g.name}
             >
                 <img src={`img/game/${g.slug}.png`} alt="" draggable="false">
