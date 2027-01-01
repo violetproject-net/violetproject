@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { t } from '../../i18n.svelte';
-	import { homeGames } from '../../games';
+	import { gameDetails, getGameReleaseDate, getGameUpdateDate } from '../../gameDetails';
+	import { homeGames, sortMethods } from '../../games';
+	import { getGameContext } from '../../gamepage/context';
 
 	let {
 		counts,
@@ -11,20 +13,165 @@
 		countsLive: boolean;
 		onPick: (slug: string) => void;
 	} = $props();
+
+	const { settings } = getGameContext();
+	const gameCardSizes = {
+		tinier: { width: 90, name: 16, online: 10 },
+		tiny: { width: 120, name: 19, online: 12 },
+		smaller: { width: 150, name: 23, online: 14 },
+		small: { width: 180, name: 27, online: 16 },
+		medium: { width: 220, name: 32, online: 19 },
+		large: { width: 270, name: 38, online: 23 },
+		larger: { width: 330, name: 45, online: 27 },
+		largest: { width: 400, name: 56, online: 32 }
+	};
+	let draggedGameSlug: string | null = $state(null);
+	let suppressGameClickUntil = 0;
+
+	function moveGame(sourceSlug: string, targetSlug: string) {
+		if (settings.homeSortMethod !== 'custom' || sourceSlug === targetSlug) return;
+		const fromIndex = settings.homeGameOrder.indexOf(sourceSlug);
+		const toIndex = settings.homeGameOrder.indexOf(targetSlug);
+		if (fromIndex < 0 || toIndex < 0) return;
+
+		const nextOrder = [...settings.homeGameOrder];
+		nextOrder.splice(fromIndex, 1);
+		const targetIndex = nextOrder.indexOf(targetSlug) + (fromIndex < toIndex ? 1 : 0);
+		nextOrder.splice(targetIndex, 0, sourceSlug);
+		settings.homeGameOrder = nextOrder;
+	}
+
+	function handleGameClick(slug: string) {
+		if (performance.now() < suppressGameClickUntil) return;
+		onPick(slug);
+	}
+
+	function handleGameDragStart(event: DragEvent, slug: string) {
+		if (settings.homeSortMethod !== 'custom') {
+			event.preventDefault();
+			return;
+		}
+		draggedGameSlug = slug;
+		suppressGameClickUntil = performance.now() + 500;
+		if (event.dataTransfer) {
+			event.dataTransfer.effectAllowed = 'move';
+			event.dataTransfer.setData('text/plain', slug);
+		}
+	}
+
+	function handleGameDrop(event: DragEvent, targetSlug: string) {
+		if (settings.homeSortMethod !== 'custom') return;
+		event.preventDefault();
+		const sourceSlug = draggedGameSlug ?? event.dataTransfer?.getData('text/plain');
+		if (sourceSlug) moveGame(sourceSlug, targetSlug);
+		draggedGameSlug = null;
+	}
+
+	let sortedGames = $derived.by(() => {
+		let list = (() => {
+			switch (settings.homeSortMethod) {
+				case 'dateAdded':
+					return homeGames.slice();
+				case 'lastUpdate':
+					return homeGames.toSorted((a, b) => {
+						const dateA = getGameUpdateDate(gameDetails[a.slug]) || getGameReleaseDate(gameDetails[a.slug]);
+						const dateB = getGameUpdateDate(gameDetails[b.slug]) || getGameReleaseDate(gameDetails[b.slug]);
+						return dateB.getTime() - dateA.getTime();
+					});
+				case 'releaseDate':
+					return homeGames.toSorted(
+						(a, b) =>
+							getGameReleaseDate(gameDetails[b.slug]).getTime() -
+							getGameReleaseDate(gameDetails[a.slug]).getTime()
+					);
+				case 'name':
+					return homeGames.toSorted((a, b) => a.name.localeCompare(b.name));
+				case 'authors':
+					return homeGames.toSorted((a, b) => {
+						const authorA = gameDetails[a.slug].madeBy;
+						const authorB = gameDetails[b.slug].madeBy;
+						if (!authorA || !authorB) return -99999999999;
+						return authorA.localeCompare(authorB);
+					});
+				case 'playerCount':
+					return homeGames.toSorted((a, b) => (counts[b.slug] || 0) - (counts[a.slug] || 0));
+				case 'custom': {
+					const order = new Map(settings.homeGameOrder.map((slug, index) => [slug, index]));
+					return homeGames.toSorted(
+						(a, b) =>
+							(order.get(a.slug) ?? homeGames.length) -
+							(order.get(b.slug) ?? homeGames.length)
+					);
+				}
+				default:
+					console.error(`[violetproject] invalid sort method ${settings.homeSortMethod}`);
+					return homeGames;
+			}
+		})();
+
+		if (settings.homeSortMethod !== 'custom' && !settings.homeSortDescending) list.reverse();
+		return list;
+	});
+
+	let gameCardSize = $derived(gameCardSizes[settings.switchGameCardSize]);
 </script>
 
 <div class="chat-log">
 	<button class="save-settings" onclick={() => (window.location.href = '/')}>{t('switch.mainpage', 'Main Page')}</button>
 	<div class="sys">{t('switch.title', 'Switch game')}</div>
-	<div class="switchgrid">
-		{#each homeGames as g (g.slug)}
-			<div class="switchcell">
-				<button onclick={() => onPick(g.slug)} aria-label={g.name}>
-					<img src={`/img/game/${g.slug}.png`} alt={g.name} />
-				</button>
-				<span>{g.name}</span>
-				<span>{!countsLive ? t('switch.onlineUnknown', 'online: …') : t('switch.online', 'online: {n}', { n: counts[g.slug] ?? 0 })}</span>
-			</div>
+	<div class="switch-toolbar">
+		<div class="switch-controls">
+			<select bind:value={settings.homeSortMethod} aria-label={t('home.sortGames', 'Sort games')}>
+				{#each sortMethods as method (method.value)}
+					<option value={method.value}>{t(method.key, method.fallback)}</option>
+				{/each}
+			</select>
+			<button
+				class="switch-sort-btn"
+				disabled={settings.homeSortMethod === 'custom'}
+				onclick={() => (settings.homeSortDescending = !settings.homeSortDescending)}
+				aria-label={t('home.sortOrder', 'Sort order')}
+			>
+				<img src={settings.homeSortDescending ? '/img/home/descend.svg' : '/img/home/ascend.svg'} alt="" />
+			</button>
+		</div>
+		<div class="switch-size-controls">
+			<select bind:value={settings.switchGameCardSize} aria-label={t('home.gameCardSize', 'Game card size')}>
+				<option value="tinier">{t('home.gameCardSizeTinier', 'Tinier')}</option>
+				<option value="tiny">{t('home.gameCardSizeTiny', 'Tiny')}</option>
+				<option value="smaller">{t('home.gameCardSizeSmaller', 'Smaller')}</option>
+				<option value="small">{t('home.gameCardSizeSmall', 'Small')}</option>
+				<option value="medium">{t('home.gameCardSizeMedium', 'Medium')}</option>
+				<option value="large">{t('home.gameCardSizeLarge', 'Large')}</option>
+				<option value="larger">{t('home.gameCardSizeLarger', 'Extra Large')}</option>
+				<option value="largest">{t('home.gameCardSizeLargest', 'Largest')}</option>
+			</select>
+		</div>
+	</div>
+	<div
+		class="switchgrid"
+		style={`--switch-card-width: ${gameCardSize.width}px; --switch-name-size: ${gameCardSize.name}px; --switch-online-size: ${gameCardSize.online}px`}
+	>
+		{#each sortedGames as g (g.slug)}
+			<button
+				class="switchcell"
+				class:dragging={draggedGameSlug === g.slug}
+				draggable={settings.homeSortMethod === 'custom'}
+				onclick={() => handleGameClick(g.slug)}
+				ondragstart={(event) => handleGameDragStart(event, g.slug)}
+				ondragover={(event) => {
+					if (settings.homeSortMethod === 'custom') event.preventDefault();
+				}}
+				ondrop={(event) => handleGameDrop(event, g.slug)}
+				ondragend={() => (draggedGameSlug = null)}
+				aria-label={g.name}
+			>
+				<img src={`/img/game/${g.slug}.png`} alt="" />
+				<span class="switch-card-info">
+					<span class="switch-name">{g.name}</span>
+					<span class="switch-online">{!countsLive ? t('switch.onlineUnknown', 'online: …') : t('switch.online', 'online: {n}', { n: counts[g.slug] ?? 0 })}</span>
+				</span>
+			</button>
 		{/each}
 	</div>
 </div>

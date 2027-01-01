@@ -6,7 +6,8 @@ import { db } from '../../../lib/server/db';
 import type { RequestHandler } from './$types';
 
 const HOME_SETTING_KEYS = ['homeSortMethod', 'homeSortDescending', 'homeGameCardSize', 'homeGameOrder'] as const;
-const ACCOUNT_SETTING_KEYS = [...HOME_SETTING_KEYS, 'lang'] as const;
+const SYNCED_SETTING_KEYS = [...HOME_SETTING_KEYS, 'switchGameCardSize'] as const;
+const ACCOUNT_SETTING_KEYS = [...SYNCED_SETTING_KEYS, 'lang'] as const;
 const HOME_GAME_CARD_SIZES = ['tinier', 'tiny', 'smaller', 'small', 'medium', 'large', 'larger', 'largest'];
 const SORT_METHODS = new Set(sortMethods.map((method) => method.value));
 const HOME_GAME_SLUGS = new Set(homeGames.map((game) => game.slug));
@@ -14,7 +15,6 @@ const SETTINGS_TABLE = process.env.YNO_SETTINGS_TABLE || 'settings';
 if (!/^[A-Za-z0-9_]+$/.test(SETTINGS_TABLE)) throw new Error('Invalid YNO_SETTINGS_TABLE');
 const SETTINGS_TABLE_SQL = sql.raw(`\`${SETTINGS_TABLE}\``);
 
-type HomeSettingKey = (typeof HOME_SETTING_KEYS)[number];
 type SettingRow = { skey: string; sval: unknown };
 
 function rows(result: unknown): SettingRow[] {
@@ -51,6 +51,7 @@ function normalizeSetting(key: string, value: unknown): string | null {
 			if (value === false || value === '') return '';
 			return null;
 		case 'homeGameCardSize':
+		case 'switchGameCardSize':
 			return typeof value === 'string' && HOME_GAME_CARD_SIZES.includes(value) ? value : null;
 		case 'homeGameOrder': {
 			let parsed = value;
@@ -103,12 +104,12 @@ export const POST: RequestHandler = async ({ request }) => {
 	if (!body || typeof body !== 'object' || Array.isArray(body)) throw error(400, 'invalid settings');
 
 	const entries = Object.entries(body as Record<string, unknown>);
-	const changes: Array<[HomeSettingKey, string]> = [];
+	const changes: Array<[typeof SYNCED_SETTING_KEYS[number], string]> = [];
 	for (const [key, value] of entries) {
-		if (!(HOME_SETTING_KEYS as readonly string[]).includes(key)) throw error(400, 'unsupported setting');
+		if (!(SYNCED_SETTING_KEYS as readonly string[]).includes(key)) throw error(400, 'unsupported setting');
 		const normalized = normalizeSetting(key, value);
 		if (normalized === null) throw error(400, `invalid ${key}`);
-		changes.push([key as HomeSettingKey, normalized]);
+		changes.push([key as (typeof SYNCED_SETTING_KEYS)[number], normalized]);
 	}
 
 	for (const [key, value] of changes) {

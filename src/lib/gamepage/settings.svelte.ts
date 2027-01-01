@@ -85,6 +85,7 @@ export class GameSettings {
 	homeSortDescending = $state(true);
 	homeGameCardSize: HomeGameCardSize = $state('medium');
 	homeGameOrder: string[] = $state(homeGames.map((game) => game.slug));
+	switchGameCardSize: HomeGameCardSize = $state('small');
 
 	// audio
 	mutePings = $state(false);
@@ -162,6 +163,8 @@ export class GameSettings {
 			this.homeGameCardSize =
 				oneOf(ls.getItem('vp_home_card_size'), HOME_GAME_CARD_SIZES) ?? this.homeGameCardSize;
 			this.homeGameOrder = normalizeHomeGameOrder(ls.getItem('vp_home_game_order')) ?? this.homeGameOrder;
+			this.switchGameCardSize =
+				oneOf(ls.getItem('vp_switch_game_card_size'), HOME_GAME_CARD_SIZES) ?? this.switchGameCardSize;
 		} catch {}
 	}
 
@@ -212,6 +215,7 @@ export class GameSettings {
 			ls.setItem('vp_home_sort_desc', this.homeSortDescending ? '1' : '');
 			ls.setItem('vp_home_card_size', this.homeGameCardSize);
 			ls.setItem('vp_home_game_order', JSON.stringify(this.homeGameOrder));
+			ls.setItem('vp_switch_game_card_size', this.switchGameCardSize);
 		} catch {}
 	}
 
@@ -248,6 +252,7 @@ export class GameSettings {
 			homeSortMethod: this.homeSortMethod,
 			homeSortDescending: this.homeSortDescending ? '1' : '',
 			homeGameCardSize: this.homeGameCardSize,
+			switchGameCardSize: this.switchGameCardSize,
 			homeGameOrder: JSON.stringify(this.homeGameOrder)
 		};
 	}
@@ -345,6 +350,8 @@ export class GameSettings {
 			this.homeSortDescending = s.homeSortDescending === true || s.homeSortDescending === '1';
 		if (take('homeGameCardSize'))
 			this.homeGameCardSize = oneOf(s.homeGameCardSize, HOME_GAME_CARD_SIZES) ?? this.homeGameCardSize;
+		if (take('switchGameCardSize'))
+			this.switchGameCardSize = oneOf(s.switchGameCardSize, HOME_GAME_CARD_SIZES) ?? this.switchGameCardSize;
 		if (take('homeGameOrder'))
 			this.homeGameOrder = normalizeHomeGameOrder(s.homeGameOrder) ?? this.homeGameOrder;
 		this.prev = this.snapshot();

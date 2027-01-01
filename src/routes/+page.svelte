@@ -16,7 +16,7 @@
      let { data } = $props();
      let displayName = $derived((data?.displayName ?? "").replace(/[^a-zA-Z0-9._]/g, "").slice(0, 22));
      const settings = new GameSettings();
-     const HOME_SETTING_KEYS = ['homeSortMethod', 'homeSortDescending', 'homeGameCardSize', 'homeGameOrder'] as const;
+     const HOME_SETTING_KEYS = ['homeSortMethod', 'homeSortDescending', 'homeGameCardSize', 'homeGameOrder', 'switchGameCardSize'] as const;
      let isLoggingOut = $state(false);
      let openGame: string | null = $state(null);
      let creditsOpen = $state(false);
