@@ -17,7 +17,8 @@ export type SortMethodType =
     "lastUpdate" |
     "authors" |
     "name" |
-    "playerCount";
+    "playerCount" |
+    "custom";
 
 export type SortMethod = {
 	value: SortMethodType;
@@ -32,6 +33,7 @@ export const sortMethods: SortMethod[] = [
 	{ value: "authors", 		key: "sortBy.authors", 		fallback: "Authors" },
 	{ value: "name", 			key: "sortBy.name", 		fallback: "Game Name" },
 	{ value: "playerCount", 	key: "sortBy.playerCount", 	fallback: "Player Count" },
+	{ value: "custom", 			key: "sortBy.custom", 		fallback: "Custom Order" },
 ];
 
 export const games: GameInfo[] = [

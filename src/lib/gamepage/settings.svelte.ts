@@ -1,4 +1,5 @@
 import { currentLang, setLang } from '../i18n.svelte';
+import { homeGames, sortMethods, type SortMethodType } from '../games';
 import type { TimeFormat } from './format';
 import { isPingFile, parsePingList } from './format';
 import type { PingOption } from './types';
@@ -31,6 +32,34 @@ const clamp = (n: number, [lo, hi]: readonly [number, number] | readonly number[
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[]): T | undefined =>
 	allowed.includes(v as T) ? (v as T) : undefined;
 
+const HOME_GAME_CARD_SIZES = ['tinier', 'tiny', 'smaller', 'small', 'medium', 'large', 'larger', 'largest'] as const;
+type HomeGameCardSize = (typeof HOME_GAME_CARD_SIZES)[number];
+
+function normalizeHomeGameOrder(value: unknown): string[] | undefined {
+	let parsed = value;
+	if (typeof parsed === 'string') {
+		try {
+			parsed = JSON.parse(parsed);
+		} catch {
+			return undefined;
+		}
+	}
+	if (!Array.isArray(parsed)) return undefined;
+
+	const validSlugs = new Set(homeGames.map((game) => game.slug));
+	const seen = new Set<string>();
+	const order: string[] = [];
+	for (const slug of parsed) {
+		if (typeof slug !== 'string' || !validSlugs.has(slug) || seen.has(slug)) return undefined;
+		seen.add(slug);
+		order.push(slug);
+	}
+	for (const game of homeGames) {
+		if (!seen.has(game.slug)) order.push(game.slug);
+	}
+	return order;
+}
+
 export class GameSettings {
 	// chat
 	chatFont = $state(13);
@@ -51,6 +80,11 @@ export class GameSettings {
 	showMapGlobal = $state(false);
 	showWhere = $state(true);
 	controlsType: controlsType = $state('overlay');
+
+	homeSortMethod: SortMethodType = $state('dateAdded');
+	homeSortDescending = $state(true);
+	homeGameCardSize: HomeGameCardSize = $state('medium');
+	homeGameOrder: string[] = $state(homeGames.map((game) => game.slug));
 
 	// audio
 	mutePings = $state(false);
@@ -122,6 +156,12 @@ export class GameSettings {
 			this.sfxVolume = num('vp_sfx_volume', LIMITS.sfxVolume, legacy);
 			this.controlsType = 
 		        oneOf(ls.getItem('vp_controls_type'), ['overlay', 'tab'] as const) ?? this.controlsType;
+			this.homeSortMethod =
+				oneOf(ls.getItem('vp_home_sort'), sortMethods.map((method) => method.value)) ?? this.homeSortMethod;
+			this.homeSortDescending = flag('vp_home_sort_desc', this.homeSortDescending);
+			this.homeGameCardSize =
+				oneOf(ls.getItem('vp_home_card_size'), HOME_GAME_CARD_SIZES) ?? this.homeGameCardSize;
+			this.homeGameOrder = normalizeHomeGameOrder(ls.getItem('vp_home_game_order')) ?? this.homeGameOrder;
 		} catch {}
 	}
 
@@ -168,6 +208,10 @@ export class GameSettings {
 			ls.setItem('vp_nametag', this.nametagMode);
 			ls.setItem('vp_scale_mode', this.scaleMode);
 			ls.setItem('vp_controls_type', this.controlsType);
+			ls.setItem('vp_home_sort', this.homeSortMethod);
+			ls.setItem('vp_home_sort_desc', this.homeSortDescending ? '1' : '');
+			ls.setItem('vp_home_card_size', this.homeGameCardSize);
+			ls.setItem('vp_home_game_order', JSON.stringify(this.homeGameOrder));
 		} catch {}
 	}
 
@@ -200,7 +244,11 @@ export class GameSettings {
 			shotSize: this.shotSize,
 			shotVisibility: this.shotVisibility,
 			controlsType: this.controlsType,
-			lang: currentLang()
+			lang: currentLang(),
+			homeSortMethod: this.homeSortMethod,
+			homeSortDescending: this.homeSortDescending ? '1' : '',
+			homeGameCardSize: this.homeGameCardSize,
+			homeGameOrder: JSON.stringify(this.homeGameOrder)
 		};
 	}
 
@@ -291,6 +339,14 @@ export class GameSettings {
 		if (take('controlsType'))
 			this.controlsType = oneOf(s.controlsType, ['overlay', 'tab'] as const) ?? this.controlsType;
 		if (take('lang') && typeof s.lang === 'string' && s.lang && s.lang !== currentLang()) setLang(s.lang);
+		if (take('homeSortMethod'))
+			this.homeSortMethod = oneOf(s.homeSortMethod, sortMethods.map((method) => method.value)) ?? this.homeSortMethod;
+		if (take('homeSortDescending') && s.homeSortDescending !== undefined)
+			this.homeSortDescending = s.homeSortDescending === true || s.homeSortDescending === '1';
+		if (take('homeGameCardSize'))
+			this.homeGameCardSize = oneOf(s.homeGameCardSize, HOME_GAME_CARD_SIZES) ?? this.homeGameCardSize;
+		if (take('homeGameOrder'))
+			this.homeGameOrder = normalizeHomeGameOrder(s.homeGameOrder) ?? this.homeGameOrder;
 		this.prev = this.snapshot();
 	}
 }

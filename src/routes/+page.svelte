@@ -5,26 +5,50 @@
      import GamePopup from "../lib/components/GamePopup.svelte";
      import CreditsPopup from "../lib/components/CreditsPopup.svelte";
      import { t, initI18n, setLang, langs, currentLang } from "../lib/i18n.svelte";
-     import { homeGames, gameBySlug, sortMethods, type SortMethodType } from "../lib/games";
+     import { homeGames, gameBySlug, sortMethods } from "../lib/games";
      import { gameDetails, gameSlides, getGameReleaseDate, getGameUpdateDate } from "../lib/gameDetails";
+     import { GameSettings } from "../lib/gamepage/settings.svelte";
+     import { ChatClient } from "../lib/gamepage/chat.svelte";
+     import { Mementos } from "../lib/gamepage/mementos.svelte";
+     import { PlayerMenu } from "../lib/gamepage/playerMenu.svelte";
+     import { createRelayUrls } from "../lib/gamepage/relay";
     import { fade, fly, scale } from "svelte/transition";
     import { cubicOut, expoInOut, expoOut, quadOut, sineInOut, sineOut } from 'svelte/easing';
 
      const { openLogin } = getContext<{ openLogin: () => void }>("authControl");
 
      let { data } = $props();
+     let displayName = $derived((data?.displayName ?? "").replace(/[^a-zA-Z0-9._]/g, "").slice(0, 22));
+     const urls = createRelayUrls(homeGames[0].slug);
+     const settings = new GameSettings();
+     const menu = new PlayerMenu();
+     const mementos = Mementos.INSTANCE;
+     const chat = new ChatClient({
+         urls,
+         game: homeGames[0].slug,
+         settings,
+         menu,
+         mementos,
+         displayName: () => displayName,
+         nick: () => displayName,
+         activeTab: () => "game",
+         lastChatTab: () => "game",
+         onRoom: () => {},
+         onPing: () => {},
+     });
      let isLoggingOut = $state(false);
      let openGame: string | null = $state(null);
      let creditsOpen = $state(false);
      let onlineCounts: Record<string, number> = $state({});
      let featuredName = $state("");
-     let sortMethod: SortMethodType = $state("dateAdded");
-     let sortDescending: boolean = $state(true);
+     let draggedGameSlug: string | null = $state(null);
+     let suppressGameClickUntil = 0;
+     const gameCardNameSizes = { tinier: 16, tiny: 19, smaller: 23, small: 27, medium: 32, large: 38, larger: 45, largest: 56 };
      let homeGamesFiltered = $derived.by(() => {
         // this is what happens when severe laziness
         // and frustration completel takes over
         let list = (() => {
-            switch (sortMethod) {
+            switch (settings.homeSortMethod) {
                 case "dateAdded":
                     // Man it is already sorted this way
                     return homeGames.slice(); // just a weird way to copy the array
@@ -74,19 +98,64 @@
 
                         return onlineB - onlineA;
                     });
+                case "custom": {
+                    const order = new Map(settings.homeGameOrder.map((slug, index) => [slug, index]));
+                    return homeGames.toSorted((a, b) =>
+                        (order.get(a.slug) ?? homeGames.length) - (order.get(b.slug) ?? homeGames.length)
+                    );
+                }
                 default:
-                    console.error(`[violetproject] Unaccounted for filter method ${sortMethod}`);
+                    console.error(`[violetproject] invalid sort method broski ${settings.homeSortMethod}`);
                     return homeGames;
             }
         })();
 
-        if (!sortDescending) {
+       if (settings.homeSortMethod !== "custom" && !settings.homeSortDescending) {
             list.reverse();
         }
         return list;
      });
 
-    let intro = $state(true);
+     function moveGame(sourceSlug: string, targetSlug: string) {
+        if (settings.homeSortMethod !== "custom" || sourceSlug === targetSlug) return;
+        const fromIndex = settings.homeGameOrder.indexOf(sourceSlug);
+        const toIndex = settings.homeGameOrder.indexOf(targetSlug);
+        if (fromIndex < 0 || toIndex < 0) return;
+
+        const nextOrder = [...settings.homeGameOrder];
+        nextOrder.splice(fromIndex, 1);
+        const targetIndex = nextOrder.indexOf(targetSlug) + (fromIndex < toIndex ? 1 : 0);
+        nextOrder.splice(targetIndex, 0, sourceSlug);
+        settings.homeGameOrder = nextOrder;
+    }
+
+     function handleGameClick(slug: string) {
+        if (performance.now() < suppressGameClickUntil) return;
+        openGame = slug;
+    }
+
+     function handleGameDragStart(event: DragEvent, slug: string) {
+        if (settings.homeSortMethod !== "custom") {
+            event.preventDefault();
+            return;
+        }
+        draggedGameSlug = slug;
+        suppressGameClickUntil = performance.now() + 500;
+        if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", slug);
+        }
+    }
+
+     function handleGameDrop(event: DragEvent, targetSlug: string) {
+        if (settings.homeSortMethod !== "custom") return;
+        event.preventDefault();
+        const sourceSlug = draggedGameSlug ?? event.dataTransfer?.getData("text/plain");
+        if (sourceSlug) moveGame(sourceSlug, targetSlug);
+        draggedGameSlug = null;
+    }
+
+     let intro = $state(true);
 
      $effect(() => {
          const slug = data?.featured?.slug ?? "";
@@ -132,7 +201,10 @@
 
         const measure = () => {
             const parent = node.parentElement;
-            const available = parent ? parent.clientWidth : node.clientWidth;
+            const parentStyle = parent ? getComputedStyle(parent) : null;
+            const available = parent && parentStyle
+                ? parent.clientWidth - parseFloat(parentStyle.paddingLeft) - parseFloat(parentStyle.paddingRight)
+                : node.clientWidth;
 
             node.style.fontSize = `${max}px`;
             let size = max;
@@ -182,6 +254,7 @@
      let countsLive = $state(false);
 
      onMount(() => {
+        settings.load();
         // limbillion: This is a weird little fix for intro animations re-playing when the dom changes
         // like when you change the sorting option, if you sort immediately while loading
         // the site and you are still in the grace period you will still briefly see the intro start over,
@@ -238,6 +311,18 @@
          };
      });
 
+     $effect(() => settings.persist());
+     $effect(() => settings.trackChanges(!!displayName, (part) => chat.send({ t: 'settings-set', settings: part })));
+     $effect(() => {
+         const nick = displayName;
+         if (!nick) {
+             chat.closeAll();
+             return;
+         }
+         chat.open('game', nick);
+         return () => chat.closeAll();
+     });
+
      async function handleLogout() {
          isLoggingOut = true;
 
@@ -262,6 +347,7 @@
      }
 </script>
 <title>Violetproject</title>
+<div class="home-page">
 <div class="auth-bar">
     {#if data.displayName}
         <span>{t('auth.loggedInAs', 'Logged in as {name}', { name: data.displayName })}</span>
@@ -290,16 +376,28 @@
     </div>
     <div class="lang-bar">
     <div class="sort">
-        <select bind:value={sortMethod} aria-label={t('home.sortGames', 'Sort games')}>
+        <select bind:value={settings.homeSortMethod} aria-label={t('home.sortGames', 'Sort games')}>
             {#each sortMethods as method (method.value)}
                 <option value={method.value}>{t(method.key, method.fallback)}</option>
             {/each}
         </select>
         <!-- this looks like fucking garbage! i apparently suck at graphic design so be my guest and find a better way to do it-->
-        <button class="sort-btn" onclick={() => sortDescending = !sortDescending} aria-label={t('home.sortOrder', 'Sort order')}>
-            <img src={sortDescending ? "img/home/descend.svg" : "img/home/ascend.svg"} alt=""/> 
+        <button class="sort-btn" disabled={settings.homeSortMethod === "custom"} onclick={() => settings.homeSortDescending = !settings.homeSortDescending} aria-label={t('home.sortOrder', 'Sort order')}>
+            <img src={settings.homeSortDescending ? "img/home/descend.svg" : "img/home/ascend.svg"} alt=""/>
         </button>
      </div>
+    </div>
+    <div class="lang-bar">
+        <select bind:value={settings.homeGameCardSize} aria-label={t('home.gameCardSize', 'Game card size')}>
+            <option value="tinier">{t('home.gameCardSizeTinier', 'Tinier')}</option>
+            <option value="tiny">{t('home.gameCardSizeTiny', 'Tiny')}</option>
+            <option value="smaller">{t('home.gameCardSizeSmaller', 'Smaller')}</option>
+            <option value="small">{t('home.gameCardSizeSmall', 'Small')}</option>
+            <option value="medium">{t('home.gameCardSizeMedium', 'Medium')}</option>
+            <option value="large">{t('home.gameCardSizeLarge', 'Large')}</option>
+            <option value="larger">{t('home.gameCardSizeLarger', 'Extra Large')}</option>
+            <option value="largest">{t('home.gameCardSizeLargest', 'Largest')}</option>
+        </select>
     </div>
 </div>
 
@@ -308,41 +406,55 @@
     {#if data.featured?.slug}
         <b class="intro-fadein" style="margin-bottom: 5px;--intro-delay: 0.5s">{t('home.featured', "Today's featured ynfg:")} <a href={`./${data.featured.slug}`} style="color: #9e59f3">{featuredName || data.featured.name}</a></b>
     {/if}
-    <div class="image-container">
+    <div class="image-container" class:tinier={settings.homeGameCardSize === "tinier"} class:tiny={settings.homeGameCardSize === "tiny"} class:smaller={settings.homeGameCardSize === "smaller"} class:small={settings.homeGameCardSize === "small"} class:medium={settings.homeGameCardSize === "medium"} class:large={settings.homeGameCardSize === "large"} class:larger={settings.homeGameCardSize === "larger"} class:largest={settings.homeGameCardSize === "largest"}>
         {#each homeGamesFiltered as g (g.slug)}
-            <div class="caption-container" class:intro>
-                <button type="button" class="tilebtn" onclick={() => (openGame = g.slug)} aria-label={g.name}>
-                    <img src={`img/game/${g.slug}.png`} style="width: 150px; height: auto; image-rendering: pixelated;" alt="">
-                </button>
-                <p class="image-text" class:intro use:fitCaption>{g.name}</p>
-                <p class="online-count" class:intro>{!countsLive ? t('home.onlineUnknown', 'online: …') : t('home.online', 'online: {n}', { n: onlineCounts[g.slug] ?? 0 })}</p>
-            </div>
+            <button
+                type="button"
+                class="caption-container"
+                class:intro
+                class:dragging={draggedGameSlug === g.slug}
+                draggable={settings.homeSortMethod === "custom"}
+                onclick={() => handleGameClick(g.slug)}
+                ondragstart={(event) => handleGameDragStart(event, g.slug)}
+                ondragover={(event) => { if (settings.homeSortMethod === "custom") event.preventDefault(); }}
+                ondrop={(event) => handleGameDrop(event, g.slug)}
+                ondragend={() => (draggedGameSlug = null)}
+                aria-label={g.name}
+            >
+                <img src={`img/game/${g.slug}.png`} alt="" draggable="false">
+                <span class="game-card-info">
+                    <span class="image-text" class:intro use:fitCaption={{ max: gameCardNameSizes[settings.homeGameCardSize] }}>{g.name}</span>
+                    <span class="online-count" class:intro>{!countsLive ? t('home.onlineUnknown', 'online: …') : t('home.online', 'online: {n}', { n: onlineCounts[g.slug] ?? 0 })}</span>
+                </span>
+            </button>
         {/each}
     </div>
     
-    <div class="image-container-links intro-fadein" style="--intro-delay: 0.6s">
-        <a href="https://discord.gg/nGWZyKe43C">
-            <img src="img/home/discord.svg" alt="" />
+    <footer class="site-footer">
+        <div class="image-container-links intro-fadein" style="--intro-delay: 0.6s">
+            <a href="https://discord.gg/nGWZyKe43C">
+                <img src="img/home/discord.svg" alt="" />
             </a>
             <a href="https://ko-fi.com/violetsitas">
-            <img src="img/home/kofi.svg" alt="" />
+                <img src="img/home/kofi.svg" alt="" />
             </a>
             <a href="https://github.com/violetproject-net">
-            <img src="img/home/github.svg" alt="" />
+                <img src="img/home/github.svg" alt="" />
             </a>
             <a href="https://bsky.app/profile/violetproject.bsky.social">
-            <img src="img/home/bsky.svg" alt="" />
+                <img src="img/home/bsky.svg" alt="" />
             </a>
-    </div>
+        </div>
 
-    <div class="permsrow intro-fadein" style="--intro-delay: 0.7s">
-        <button class="permstext" onclick={() => window.open('https://drive.google.com/drive/folders/1H-aPM1l7RiVluHl_9ybsD2La_L-0mYgj', '_blank')}>{t('home.perms', 'All games hosted with explicit authorization by the developers :3')}</button>
-    </div>
+        <div class="permsrow intro-fadein" style="--intro-delay: 0.7s">
+            <button class="permstext" onclick={() => window.open('https://drive.google.com/drive/folders/1H-aPM1l7RiVluHl_9ybsD2La_L-0mYgj', '_blank')}>{t('home.perms', 'All games hosted with explicit authorization by the developers :3')}</button>
+        </div>
 
-    <div class="creditsrow intro-fadein" style="--intro-delay: 0.7s">
-        <button type="button" class="creditstext" onclick={() => window.open('https://violetproject.net/privacy', '_blank')}>{t('home.privacy', 'Privacy Policy')}</button>
-        <button type="button" class="creditstext" onclick={() => (creditsOpen = true)}>{t('home.credits', 'Credits :3')}</button>
-    </div>
+        <div class="creditsrow intro-fadein" style="--intro-delay: 0.7s">
+            <button type="button" class="creditstext" onclick={() => window.open('https://violetproject.net/privacy', '_blank')}>{t('home.privacy', 'Privacy Policy')}</button>
+            <button type="button" class="creditstext" onclick={() => (creditsOpen = true)}>{t('home.credits', 'Credits :3')}</button>
+        </div>
+    </footer>
 
     {#if openGame && gameDetails[openGame]}
         <GamePopup
@@ -354,13 +466,12 @@
         />
     {/if}
     <CreditsPopup open={creditsOpen} onClose={() => (creditsOpen = false)} />
-
+</div>
 
 
 <style>
 :global(body, html) {
     user-select: text;
-    padding-bottom: 800px;
     scrollbar-width: none;
     min-width: min-content;
     min-height: min-content;
@@ -373,6 +484,23 @@
     background: repeating-linear-gradient( -45deg, #0d0614 0px, #0d0614 5px, #25102f 25px, #25102f 11px, #0d0614 25px );
   }
 
+.home-page {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+}
+
+.site-footer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: auto;
+    padding: 24px;
+}
+
 ::selection {
 color: #dcbfff;
 background-color: #8d30ff;
@@ -382,6 +510,7 @@ background-color: #8d30ff;
     width: 35%; 
     height: auto;
     margin-top: 40px; 
+    align-self: center;
     image-rendering: pixelated; 
     user-select: none;
 }
@@ -485,6 +614,12 @@ p {
     width: auto;
     display: block;
 }
+
+.sort .sort-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
 .auth-bar {
     position: fixed;
     display: flex;
@@ -510,14 +645,66 @@ p {
     cursor: pointer;
 }
 .image-container {
+    --card-width: 150px;
+    --card-name-size: 23px;
+    --card-online-size: 14px;
     display: flex;
     justify-content: center;
     align-items: flex-start;
     flex-wrap: wrap;
-    gap: 15px;
+    gap: 20px;
+    padding: 0 24px 24px;
+    box-sizing: border-box;
     user-select: none;
 }
 
+.image-container.medium {
+    --card-width: 220px;
+    --card-name-size: 32px;
+    --card-online-size: 19px;
+}
+
+.image-container.tinier {
+    --card-width: 90px;
+    --card-name-size: 16px;
+    --card-online-size: 10px;
+}
+
+.image-container.tiny {
+    --card-width: 120px;
+    --card-name-size: 19px;
+    --card-online-size: 12px;
+}
+
+.image-container.smaller {
+    --card-width: 150px;
+    --card-name-size: 23px;
+    --card-online-size: 14px;
+}
+
+.image-container.small {
+    --card-width: 180px;
+    --card-name-size: 27px;
+    --card-online-size: 16px;
+}
+
+.image-container.large {
+    --card-width: 270px;
+    --card-name-size: 38px;
+    --card-online-size: 23px;
+}
+
+.image-container.larger {
+    --card-width: 330px;
+    --card-name-size: 45px;
+    --card-online-size: 27px;
+}
+
+.image-container.largest {
+    --card-width: 400px;
+    --card-name-size: 56px;
+    --card-online-size: 32px;
+}
 
 .image-container img {
         max-width: 100%;
@@ -526,35 +713,63 @@ p {
 
 
 .image-container-links {
-    position: fixed;
-    bottom: 50px;
-    left: 50%;
-    z-index: 1;
     display: flex;
     justify-content: center;
-    transform: translateX(-50%);
     user-select: none;
 }
     .image-container-links img {
         height: 60px;
         width: auto;
         padding: 10px;
+        transform-origin: center;
+        transition: transform 180ms ease-out;
+    }
+    .image-container-links a:hover img,
+    .image-container-links a:focus-visible img {
+        transform: scale(1.1);
     }
 .caption-container {
     display: inline-flex;
     flex-direction: column;
     align-items: center;
-    width: 150px;
+    width: var(--card-width);
+    box-sizing: border-box;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
     flex-shrink: 0;
     user-select: none;
+    transform-origin: center;
+    transition: transform 180ms ease-out;
+}
+.caption-container:hover,
+.caption-container:focus-within {
+    transform: scale(1.1);
+    z-index: 1;
+}
+
+.caption-container[draggable="true"] {
+    cursor: grab;
+}
+
+.caption-container[draggable="true"]:active {
+    cursor: grabbing;
+}
+
+.caption-container.dragging {
+    opacity: 0.45;
 }
 .caption-container.intro {
     /* for special easing you have to do this Sizuku ass nonsense manually */
     /* https://easings.net is the best site ever */
-    transition: opacity 1s cubic-bezier(0.33, 1, 0.68, 1), translate 1s cubic-bezier(0.33, 1, 0.68, 1);
+    transition: opacity 1s cubic-bezier(0.33, 1, 0.68, 1), translate 1s cubic-bezier(0.33, 1, 0.68, 1), transform 180ms ease-out;
     /* sibling-index is brand new so it probably might not work on some random ass browsers */
     /* but at the moment it is baseline in all the major browsers so who cares for now zzz */
-    transition-delay: calc(0.02s * sibling-index());
+    transition-delay: calc(0.02s * sibling-index()), calc(0.02s * sibling-index()), 0s;
 
     @starting-style {
         opacity: 0;
@@ -563,28 +778,31 @@ p {
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .caption-container {
+        transition: none;
+    }
+    .caption-container img {
+        transition: none;
+    }
+    .game-card-info {
+        transition: none;
+    }
+    .image-container-links img {
+        transition: none;
+    }
+    .permstext,
+    .creditstext {
+        transition: none;
+    }
     .caption-container.intro {
         /* only drop fading in, as far as i know this is more liable */
         transition-property: opacity;
     }
 }
-    .tilebtn {
-        display: block;
-        background: none;
-        border: 0;
-        padding: 0;
-        cursor: pointer;
-    }
     .permsrow {
-        position: fixed;
-        bottom: 32px;
-        left: 0;
-        right: 0;
         display: flex;
         justify-content: center;
         margin: 0;
-        padding-bottom: 8px;
-        z-index: 1;
     }
     .permstext {
         background: none;
@@ -593,19 +811,13 @@ p {
         color: lavender;
         font-family: 'Josefin Sans', sans-serif;
         font-size: 20px;
+        cursor: pointer;
     }
     .creditsrow {
         display: flex;      
         gap: 10px;     
-        position: fixed;
-        bottom: 5px;
-        left: 0;
-        right: 0;
-        display: flex;
         justify-content: center;
         margin: 0;
-        padding-bottom: 8px;
-        z-index: 1;
     }
 
     .creditstext {
@@ -619,24 +831,68 @@ p {
         font-weight: bolder;
     }
 
-    .caption-container img {
-        display: block;
-        width: 150px;
-        height: auto;
-        max-width: none;
+    .permstext,
+    .creditstext {
+        transform-origin: center;
+        transition: transform 180ms ease-out;
     }
 
+    .permstext:hover,
+    .permstext:focus-visible,
+    .creditstext:hover,
+    .creditstext:focus-visible {
+        transform: scale(1.1);
+    }
+
+    .caption-container img {
+        display: block;
+        width: var(--card-width);
+        height: auto;
+        max-width: none;
+        image-rendering: pixelated;
+        transition: filter 180ms ease-out;
+    }
+
+    .caption-container:hover img,
+    .caption-container:focus-visible img {
+        filter: drop-shadow(2px 0 0 #c084fc) drop-shadow(-2px 0 0 #c084fc) drop-shadow(0 2px 0 #c084fc) drop-shadow(0 -2px 0 #c084fc);
+    }
+
+    .game-card-info {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        width: 100%;
+        box-sizing: border-box;
+        margin-top: 4px;
+        padding: 0.35rem 0.5rem;
+        border: 2px solid #c084fc;
+        background: #24102f;
+        transition: background-color 180ms ease-out;
+    }
+
+    .caption-container:hover .game-card-info,
+    .caption-container:focus-visible .game-card-info {
+        background-color: #c084fc;
+    }
+
+    .caption-container:hover .game-card-info span,
+    .caption-container:focus-visible .game-card-info span {
+        color: #24102f;
+        text-shadow: none;
+    }
 
     .caption-container .image-text {
         margin: 0;
         text-align: center;
         white-space: nowrap;
-        font-size: 23px;
+        font-size: var(--card-name-size);
     }
     .caption-container .online-count {
         margin: 0;
         text-align: center;
-        font-size: 14px;
+        font-size: var(--card-online-size);
         opacity: 0.8;
     }
 
