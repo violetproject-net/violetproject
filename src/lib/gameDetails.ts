@@ -81,8 +81,8 @@ export const gameDetails: Record<string, GameDetails> = {
 		madeBy: 'Murasaki no Yume and the Black Rain Team',
 		releasedOn: { day: 2, month: 8, year: 2024 },
 		lastUpdate: { day: 12, month: 10, year: 2026 },
-		version: '0.031 Patch 1',
-		versionAuthors: 'CoolKid95',
+		version: '0.036',
+		versionAuthors: 'AcceleratingWind and berond',
 		status: 'In development, Collaborative',
 		downloadPage: 'https://acceleratingwind.itch.io/black-rain'
 	},
@@ -315,7 +315,7 @@ export const gameDetails: Record<string, GameDetails> = {
 		madeBy: 'berond + Citrus Dev Team',
 		releasedOn: { day: 31, month: 10, year: 2026  },
 		lastUpdate: { day: 20, month: 11, year: 2026 },
-		version: '0.6A',
+		version: '0.11b',
 		status: 'In development, Collaborative',
 		downloadPage: 'https://taranza15.itch.io/citrus'
 	},
