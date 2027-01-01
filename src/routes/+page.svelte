@@ -8,10 +8,6 @@
      import { homeGames, gameBySlug, sortMethods } from "../lib/games";
      import { gameDetails, gameSlides, getGameReleaseDate, getGameUpdateDate } from "../lib/gameDetails";
      import { GameSettings } from "../lib/gamepage/settings.svelte";
-     import { ChatClient } from "../lib/gamepage/chat.svelte";
-     import { Mementos } from "../lib/gamepage/mementos.svelte";
-     import { PlayerMenu } from "../lib/gamepage/playerMenu.svelte";
-     import { createRelayUrls } from "../lib/gamepage/relay";
     import { fade, fly, scale } from "svelte/transition";
     import { cubicOut, expoInOut, expoOut, quadOut, sineInOut, sineOut } from 'svelte/easing';
 
@@ -19,31 +15,64 @@
 
      let { data } = $props();
      let displayName = $derived((data?.displayName ?? "").replace(/[^a-zA-Z0-9._]/g, "").slice(0, 22));
-     const urls = createRelayUrls(homeGames[0].slug);
      const settings = new GameSettings();
-     const menu = new PlayerMenu();
-     const mementos = Mementos.INSTANCE;
-     const chat = new ChatClient({
-         urls,
-         game: homeGames[0].slug,
-         settings,
-         menu,
-         mementos,
-         displayName: () => displayName,
-         nick: () => displayName,
-         activeTab: () => "game",
-         lastChatTab: () => "game",
-         onRoom: () => {},
-         onPing: () => {},
-     });
+     const HOME_SETTING_KEYS = ['homeSortMethod', 'homeSortDescending', 'homeGameCardSize', 'homeGameOrder'] as const;
      let isLoggingOut = $state(false);
      let openGame: string | null = $state(null);
      let creditsOpen = $state(false);
      let onlineCounts: Record<string, number> = $state({});
      let featuredName = $state("");
+     let accountSettingsReady = $state(false);
+     let languageReady: Promise<void> = Promise.resolve();
      let draggedGameSlug: string | null = $state(null);
      let suppressGameClickUntil = 0;
      const gameCardNameSizes = { tinier: 16, tiny: 19, smaller: 23, small: 27, medium: 32, large: 38, larger: 45, largest: 56 };
+
+     function syncSettings(part: Record<string, unknown>) {
+         const changes: Record<string, unknown> = {};
+         for (const key of HOME_SETTING_KEYS) {
+             if (key in part) changes[key] = part[key];
+         }
+         if (!Object.keys(changes).length) return;
+         void fetch('/api/settings', {
+                 method: 'POST',
+                 headers: { 'Content-Type': 'application/json' },
+                 credentials: 'same-origin',
+                 body: JSON.stringify(changes)
+         }).then((response) => {
+             if (!response.ok) throw new Error(`Settings sync failed (${response.status})`);
+         }).catch((error) => console.error('Failed to sync account settings', error));
+     }
+
+     async function loadAccountSettings(signal: AbortSignal) {
+         try {
+             await languageReady;
+             if (signal.aborted) return;
+             const languageBeforeRequest = currentLang();
+             const response = await fetch('/api/settings', { signal, credentials: 'same-origin' });
+             if (!response.ok) throw new Error(`Settings load failed (${response.status})`);
+             const payload = await response.json();
+             if (signal.aborted) return;
+             const saved = payload?.settings;
+             if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+                 throw new Error('Settings response was invalid');
+             }
+             const local = settings.snapshot();
+             settings.applyFromServer(saved);
+             if (typeof saved.lang === 'string' && currentLang() === languageBeforeRequest && saved.lang !== languageBeforeRequest) {
+                 await setLang(saved.lang);
+             }
+             const missing: Record<string, unknown> = {};
+             for (const key of HOME_SETTING_KEYS) {
+                 if (!(key in saved)) missing[key] = local[key];
+             }
+             syncSettings(missing);
+             settings.flush(syncSettings);
+             accountSettingsReady = true;
+         } catch (error) {
+             if (!signal.aborted) console.error('Failed to load account settings', error);
+         }
+     }
      let homeGamesFiltered = $derived.by(() => {
         // this is what happens when severe laziness
         // and frustration completel takes over
@@ -263,7 +292,7 @@
         setTimeout(() => {
             intro = false;
         }, 2500);
-         void initI18n();
+         languageReady = initI18n();
          let statsWs: WebSocket | null = null;
          let statsTimer: ReturnType<typeof setInterval> | null = null;
          const poll = () => {
@@ -312,15 +341,16 @@
      });
 
      $effect(() => settings.persist());
-     $effect(() => settings.trackChanges(!!displayName, (part) => chat.send({ t: 'settings-set', settings: part })));
+     $effect(() => settings.trackChanges(!!displayName && accountSettingsReady, syncSettings));
      $effect(() => {
          const nick = displayName;
+         accountSettingsReady = false;
          if (!nick) {
-             chat.closeAll();
              return;
          }
-         chat.open('game', nick);
-         return () => chat.closeAll();
+         const controller = new AbortController();
+         void loadAccountSettings(controller.signal);
+         return () => controller.abort();
      });
 
      async function handleLogout() {
