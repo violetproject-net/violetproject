@@ -81,7 +81,7 @@ export class GameSettings {
 	showWhere = $state(true);
 	controlsType: controlsType = $state('overlay');
 
-	homeSortMethod: SortMethodType = $state('dateAdded');
+	homeSortMethod: SortMethodType = $state('playerCount');
 	homeSortDescending = $state(true);
 	homeGameCardSize: HomeGameCardSize = $state('medium');
 	homeGameOrder: string[] = $state(homeGames.map((game) => game.slug));
