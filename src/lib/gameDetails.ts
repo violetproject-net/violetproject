@@ -82,7 +82,7 @@ export const gameDetails: Record<string, GameDetails> = {
 		releasedOn: { day: 2, month: 8, year: 2024 },
 		lastUpdate: { day: 12, month: 10, year: 2026 },
 		version: '0.036',
-		versionAuthors: 'AcceleratingWind and berond',
+		versionAuthors: 'AcceleratingWind & berond',
 		status: 'In development, Collaborative',
 		downloadPage: 'https://acceleratingwind.itch.io/black-rain'
 	},
@@ -316,6 +316,7 @@ export const gameDetails: Record<string, GameDetails> = {
 		releasedOn: { day: 31, month: 10, year: 2026  },
 		lastUpdate: { day: 20, month: 11, year: 2026 },
 		version: '0.11b',
+		versionAuthors: 'berond & ko3a',
 		status: 'In development, Collaborative',
 		downloadPage: 'https://taranza15.itch.io/citrus'
 	},
