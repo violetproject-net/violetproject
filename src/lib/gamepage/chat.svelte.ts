@@ -5,7 +5,7 @@ import type { PlayerMenu } from './playerMenu.svelte';
 import type { Mementos } from './mementos.svelte';
 import type { ChatKind, ChatMsg, ChatTab, Contact, Shot, SitePresence } from './types';
 
-export const SHOT_MAX = 670;
+export const SHOT_MAX = 1000;
 const CHAT_MAX_TRIES = 8;
 const KINDS: ChatKind[] = ['game', 'room', 'site'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
